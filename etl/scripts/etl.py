@@ -12,12 +12,22 @@ OFST_FILE_MAPPING = {
     "ofst_1_f_cp": "../source/ofst_1_f_cp.csv",
 }
 
+# UNESCO adds the month of the classification, like "WB: High income (July 2026)".
 INCOME_GROUPS = {
-    "WB: High income (July 2025)": "high_income",
-    "WB: Low income (July 2025)": "low_income",
-    "WB: Lower middle income (July 2025)": "lower_middle_income",
-    "WB: Upper middle income (July 2025)": "upper_middle_income",
+    "WB: High income": "high_income",
+    "WB: Low income": "low_income",
+    "WB: Lower middle income": "lower_middle_income",
+    "WB: Upper middle income": "upper_middle_income",
 }
+
+
+def to_income_group(names):
+    """Map region names to income groups. Other regions become NaN."""
+    groups = names.str.replace(r" \(\w+ \d{4}\)$", "", regex=True).map(INCOME_GROUPS)
+    missing = set(INCOME_GROUPS.values()) - set(groups.dropna())
+    if missing:
+        raise ValueError(f"No data for income groups {sorted(missing)}. Has UNESCO renamed them?")
+    return groups
 
 
 def extract_and_load_data():
@@ -90,14 +100,13 @@ def process_income_group_data(df):
     """
     Process income group data from the SDG_DATA_REGIONAL.csv file.
     """
-    income_group_df = df[df["region_id"].isin(INCOME_GROUPS.keys())]
+    income_group_df = df.assign(income_group=to_income_group(df["region_id"]))
+    income_group_df = income_group_df.dropna(subset=["income_group"])
     processed_data = {}
 
     for indicator_id, group in income_group_df.groupby("indicator_id"):
         processed_indicator_id = indicator_id.lower().replace(".", "_")
-        group = group[["region_id", "year", "value"]].copy()
-        group["income_group"] = group["region_id"].map(INCOME_GROUPS)
-        group = group.drop(columns=["region_id"])
+        group = group[["year", "value", "income_group"]].copy()
         group.rename(columns={"value": processed_indicator_id}, inplace=True)
         processed_data[processed_indicator_id] = group
 
@@ -249,12 +258,11 @@ def process_ofst_data():
         global_data[indicator] = global_df
 
         # Process income group data (WB: income groups)
-        income_group_df = df[df["geoUnit"].isin(list(INCOME_GROUPS.keys()))].copy()
-        income_group_df = income_group_df[["geoUnit", "year", "value"]].rename(
-            columns={"geoUnit": "region_id", "value": indicator}
+        income_group_df = df.assign(income_group=to_income_group(df["geoUnit"]))
+        income_group_df = income_group_df.dropna(subset=["income_group"])
+        income_group_df = income_group_df[["year", "value", "income_group"]].rename(
+            columns={"value": indicator}
         )
-        income_group_df["income_group"] = income_group_df["region_id"].map(INCOME_GROUPS)
-        income_group_df = income_group_df.drop(columns=["region_id"])
         income_group_data[indicator] = income_group_df
 
     return national_data, global_data, income_group_data
