@@ -5,7 +5,6 @@ import zipfile
 import io
 
 # Global variables
-LAST_UPDATE = "2025-09-17"  # the last update date for current dataset.
 VERSION_API_URL = "https://api.uis.unesco.org/api/public/versions/default"
 
 # OFST indicator configurations
@@ -16,18 +15,15 @@ OFST_INDICATORS = {
 }
 
 
-def parse_date(date_string):
+def parse_release_month(description):
     """
-    Parse a date string into a datetime object.
-    Supports formats: %Y-%m-%d (e.g., 2025-02-25) and %m/%d/%Y (e.g., 9/17/2025)
+    Get the release month from a description like "November 2026 Data Release".
+
+    The API's lastUpdate can't be used for this: it has both day/month and month/day
+    dates (12/11/2026 for November, 02/09/2026 for February).
     """
-    formats = ["%Y-%m-%d", "%m/%d/%Y"]
-    for fmt in formats:
-        try:
-            return datetime.strptime(date_string, fmt)
-        except ValueError:
-            continue
-    raise ValueError(f"Date string '{date_string}' does not match any supported format: {formats}")
+    month, year = description.split()[:2]
+    return datetime.strptime(f"{month} {year}", "%B %Y")
 
 
 def get_api_version_info():
@@ -43,17 +39,12 @@ def get_api_version_info():
     education_theme = next(
         theme for theme in data["themeDataStatus"] if theme["theme"] == "EDUCATION"
     )
-    api_last_update = parse_date(education_theme["lastUpdate"])
-    last_update = parse_date(LAST_UPDATE)
+    release = parse_release_month(education_theme["description"])
 
-    # Format the date for SDG.zip URL (e.g., "2025-09-17" -> "202509")
-    month_year = api_last_update.strftime("%Y%m")
+    # Format the month for SDG.zip URL (e.g., "September 2025" -> "202509")
+    month_year = release.strftime("%Y%m")
     sdg_url = f"https://download.uis.unesco.org/bdds/{month_year}/SDG.zip"
-
-    if api_last_update > last_update:
-        print(f"New version available. Last update date from API: {api_last_update}")
-    else:
-        print("No new version available.")
+    print(f"Release: {education_theme['description']}")
 
     return version, sdg_url
 
@@ -62,7 +53,7 @@ def build_ofst_url(indicator, version):
     """
     Build the OFST indicator URL using the API version.
     """
-    return f"https://api.uis.unesco.org/api/public/data/indicators/export?indicator={indicator}&start=1970&end=2024&indicatorMetadata=false&footnotes=false&version={version}&format=csv"
+    return f"https://api.uis.unesco.org/api/public/data/indicators/export?indicator={indicator}&start=1970&end={datetime.now().year}&indicatorMetadata=false&footnotes=false&version={version}&format=csv"
 
 
 def download_sdg_file(sdg_url):
